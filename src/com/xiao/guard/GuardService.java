@@ -144,6 +144,7 @@ public class GuardService extends AccessibilityService {
         if (e == null || e.getPackageName() == null) return;
         if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) checkLock(e.getPackageName().toString());
         if (!homePkg.contentEquals(e.getPackageName())) return;
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) PanelActivity.closeIfHidden();  // 回到华为桌面：收起面板
         if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) {
             StringBuilder sb = new StringBuilder();
             for (CharSequence t : e.getText()) if (t != null) sb.append(t).append(' ');

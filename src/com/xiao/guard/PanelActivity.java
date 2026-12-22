@@ -1,16 +1,23 @@
 package com.xiao.guard;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
-import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.Window;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -24,50 +31,84 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
-/** 隐藏应用面板：长按“桌面助手”打开，点图标直接启动原来的应用。离开就自动关掉。 */
+/**
+ * 收纳面板：一张刚好装下这些应用的小卡片，浮在华为桌面上。
+ * 点卡片外面 = 关闭；从这里打开的应用按返回会回到卡片；
+ * 回到华为桌面（按 Home）或锁屏，卡片自动关闭。
+ */
 public class PanelActivity extends Activity {
 
     static volatile long shownAt;
+    static volatile PanelActivity inst;
+    static volatile boolean resumed;
+
+    private final Handler hd = new Handler();
+
+    private final BroadcastReceiver off = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { finish(); }
+    };
+
+    /** 由无障碍服务调用：发现回到了华为桌面，而卡片不在前台，就关掉卡片。 */
+    static void closeIfHidden() {
+        final PanelActivity p = inst;
+        if (p == null) return;
+        p.hd.postDelayed(new Runnable() {
+            @Override public void run() { if (!resumed && inst == p) p.finish(); }
+        }, 350);
+    }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        shownAt = android.os.SystemClock.uptimeMillis();
+        inst = this;
+        shownAt = SystemClock.uptimeMillis();
         Cfg.load(this);
-        Window w = getWindow();
-        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_SECURE);
-        w.setDimAmount(0.75f);
-        w.setStatusBarColor(Color.TRANSPARENT);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
 
         final float den = getResources().getDisplayMetrics().density;
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(0, (int) (90 * den), 0, (int) (40 * den));
+
+        // 全屏透明底：只做“点外面关闭”，看得到后面的华为桌面
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x40000000);
+        root.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { finish(); }
+        });
+
+        // 卡片
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        int pad = (int) (18 * den);
+        card.setPadding(pad, (int) (16 * den), pad, (int) (10 * den));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xE62B2F36);
+        bg.setCornerRadius(28 * den);
+        card.setBackground(bg);
+        card.setClickable(true);          // 点卡片里的空白不关闭
 
         TextView title = new TextView(this);
         title.setText("收纳");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(28);
-        title.setPadding((int) (24 * den), 0, (int) (24 * den), (int) (36 * den));
+        title.setTextSize(18);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding((int) (24 * den), (int) (2 * den), (int) (24 * den), (int) (12 * den));
         // 按住标题 1 秒：进入设置
-        final android.os.Handler hd = new android.os.Handler();
         final Runnable toSettings = new Runnable() {
             @Override public void run() {
-                GuardService.unlockedUntil = android.os.SystemClock.uptimeMillis() + Cfg.secs * 1000L;
+                GuardService.unlockedUntil = SystemClock.uptimeMillis() + Cfg.secs * 1000L;
                 startActivity(new Intent(PanelActivity.this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 finish();
             }
         };
         title.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+            @Override public boolean onTouch(View v, MotionEvent e) {
                 int a = e.getActionMasked();
-                if (a == android.view.MotionEvent.ACTION_DOWN) hd.postDelayed(toSettings, 1000);
-                else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) hd.removeCallbacks(toSettings);
+                if (a == MotionEvent.ACTION_DOWN) hd.postDelayed(toSettings, 1000);
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) hd.removeCallbacks(toSettings);
                 return true;
             }
         });
-        box.addView(title);
+        card.addView(title);
 
         PackageManager pm = getPackageManager();
         final List<ResolveInfo> list = new ArrayList<ResolveInfo>();
@@ -86,17 +127,17 @@ public class PanelActivity extends Activity {
             }
         });
 
+        int cols = list.size() <= 4 ? Math.max(1, list.size()) : (list.size() <= 9 ? 3 : 4);
+        int cell = (int) (80 * den), icon = (int) (54 * den);
         GridLayout grid = new GridLayout(this);
-        grid.setColumnCount(3);
-        int cell = (int) (100 * den), icon = (int) (56 * den);
+        grid.setColumnCount(cols);
         for (final ResolveInfo r : list) {
             LinearLayout it = new LinearLayout(this);
             it.setOrientation(LinearLayout.VERTICAL);
             it.setGravity(Gravity.CENTER_HORIZONTAL);
-            it.setPadding(0, (int) (8 * den), 0, (int) (14 * den));
+            it.setPadding(0, (int) (6 * den), 0, (int) (10 * den));
             ImageView iv = new ImageView(this);
-            Drawable d = r.loadIcon(pm);
-            iv.setImageDrawable(d);
+            iv.setImageDrawable(r.loadIcon(pm));
             it.addView(iv, new LinearLayout.LayoutParams(icon, icon));
             TextView tv = new TextView(this);
             tv.setText(r.loadLabel(pm));
@@ -104,44 +145,63 @@ public class PanelActivity extends Activity {
             tv.setTextSize(12);
             tv.setSingleLine(true);
             tv.setGravity(Gravity.CENTER);
-            tv.setPadding((int) (4 * den), (int) (6 * den), (int) (4 * den), 0);
-            it.addView(tv, new LinearLayout.LayoutParams(cell, LinearLayout.LayoutParams.WRAP_CONTENT));
+            tv.setPadding((int) (2 * den), (int) (5 * den), (int) (2 * den), 0);
+            it.addView(tv, new LinearLayout.LayoutParams(cell, ViewGroup.LayoutParams.WRAP_CONTENT));
             it.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                             .setClassName(r.activityInfo.packageName, r.activityInfo.name)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
                     GuardService.allowPkg = r.activityInfo.packageName;
-                    GuardService.allowUntil = android.os.SystemClock.uptimeMillis() + 6000;
+                    GuardService.allowUntil = SystemClock.uptimeMillis() + 6000;
                     try { startActivity(i); } catch (Throwable ignored) { }
-                    finish();
                 }
             });
             grid.addView(it, new GridLayout.LayoutParams());
         }
-        box.addView(grid);
+
         if (list.isEmpty()) {
             TextView e = new TextView(this);
-            e.setText("还没有要显示的应用\n（在“桌面助手”里选择要保护的应用）");
+            e.setText("还没有要显示的应用\n按住上面的“收纳”1 秒进入设置选择");
             e.setTextColor(0xCCFFFFFF);
             e.setGravity(Gravity.CENTER);
-            box.addView(e);
+            e.setPadding(0, (int) (8 * den), 0, (int) (12 * den));
+            card.addView(e);
+        } else {
+            // 应用多时卡片内部滚动，最高占屏幕 65%
+            ScrollView sv = new ScrollView(this) {
+                @Override protected void onMeasure(int w, int h) {
+                    int max = (int) (getResources().getDisplayMetrics().heightPixels * 0.65f);
+                    super.onMeasure(w, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
+                }
+            };
+            sv.setVerticalScrollBarEnabled(false);
+            sv.addView(grid);
+            card.addView(sv);
         }
 
-        ScrollView sv = new ScrollView(this);
-        sv.addView(box);
-        sv.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { finish(); }
-        });
-        box.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { finish(); }
-        });
-        setContentView(sv);
+        root.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        setContentView(root);
+        try { registerReceiver(off, new IntentFilter(Intent.ACTION_SCREEN_OFF)); } catch (Throwable ignored) { }
     }
 
     @Override
-    protected void onStop() {
-        super.onStop();
-        finish();     // 切走就关，不留在最近任务里
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        try { unregisterReceiver(off); } catch (Throwable ignored) { }
+        if (inst == this) { inst = null; resumed = false; }
+        super.onDestroy();
     }
 }
