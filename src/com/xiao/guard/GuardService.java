@@ -91,45 +91,34 @@ public class GuardService extends AccessibilityService {
                 if (Cfg.guard) types |= AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED | AccessibilityEvent.TYPE_VIEW_SCROLLED;
                 info.eventTypes = types;
                 // 锁定开着时要看所有应用；否则只看桌面
-                info.packageNames = Cfg.lock ? null : new String[]{homePkg};
+                info.packageNames = null;   // 要看到从面板打开的应用何时离开
                 setServiceInfo(info);
             }
         } catch (Throwable ignored) { }
     }
 
-    /** 锁定：名单里的应用不是从收纳面板打开的，就送回桌面。 */
-    private void checkLock(String pkg) {
-        if (!Cfg.lock || lockPkgs.isEmpty()) return;
-        if (lockPkgs.contains(pkg)) {
-            if (pkg.equals(sessionPkg)) return;
-            if (pkg.equals(allowPkg) && SystemClock.uptimeMillis() < allowUntil) {
-                sessionPkg = pkg;
-                allowPkg = null;
-                return;
-            }
-            // 按“返回”退掉刚打开的应用，回到点它之前的地方（桌面或文件夹），而不是跳回主桌面
-            performGlobalAction(GLOBAL_ACTION_BACK);
-            final String fp = pkg;
-            h.postDelayed(new Runnable() {
-                @Override public void run() {
-                    // 如果应用没被“返回”退掉（有的应用会拦返回键），再退一次
-                    try {
-                        AccessibilityNodeInfo r = getRootInActiveWindow();
-                        if (r != null && fp.contentEquals(String.valueOf(r.getPackageName())) && !fp.equals(sessionPkg)) {
-                            performGlobalAction(GLOBAL_ACTION_BACK);
-                            note("再按一次返回：" + fp);
-                        }
-                    } catch (Throwable ignored) { }
-                }
-            }, 400);
-            note("★已拦下直接打开：" + pkg);
-            return;
-        }
+    private boolean inPanelApp;   // 当前前台是不是从收纳面板打开的应用
+
+    /** 跟踪前台：从面板打开的应用一旦回到华为桌面，就把面板重新拉到前面。 */
+    private void track(String pkg) {
+        if (pkg.equals(allowPkg) && SystemClock.uptimeMillis() < allowUntil) { inPanelApp = true; sessionPkg = pkg; return; }
+        if (pkg.equals(sessionPkg)) { inPanelApp = true; return; }
+        if (pkg.equals(getPackageName())) { inPanelApp = false; return; }   // 回到了面板本身（比如按返回）
         // 输入法、通知栏、系统弹窗、自己的界面，不算“离开”
         if (pkg.equals(getPackageName()) || pkg.equals("com.android.systemui") || pkg.equals("android")
                 || pkg.contains("inputmethod") || pkg.contains("permissioncontroller") || pkg.contains(".ime")
-                || pkg.equals("com.baidu.input_huawei") || pkg.startsWith("com.baidu.input")) return;
-        if (sessionPkg != null) sessionPkg = null;   // 去了别的应用或回到桌面：放行结束
+                || pkg.startsWith("com.baidu.input")) return;
+        if (pkg.equals(homePkg)) {
+            if (inPanelApp && PanelActivity.inst != null) {
+                h.postDelayed(new Runnable() {
+                    @Override public void run() { note("回到桌面，拉回面板：" + PanelActivity.bringBack(GuardService.this)); }
+                }, 150);
+            } else {
+                PanelActivity.closeIfHidden();
+            }
+        }
+        inPanelApp = false;
+        sessionPkg = null;
     }
 
     @Override
@@ -142,9 +131,8 @@ public class GuardService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e == null || e.getPackageName() == null) return;
-        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) checkLock(e.getPackageName().toString());
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) track(e.getPackageName().toString());
         if (!homePkg.contentEquals(e.getPackageName())) return;
-        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) PanelActivity.closeIfHidden();  // 回到华为桌面：收起面板
         if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) {
             StringBuilder sb = new StringBuilder();
             for (CharSequence t : e.getText()) if (t != null) sb.append(t).append(' ');
@@ -247,6 +235,8 @@ public class GuardService extends AccessibilityService {
         }
         return null;
     }
+
+    static void noteStatic(String s) { GuardService g = inst; if (g != null) g.note(s); }
 
     private void note(String s) {
         synchronized (log) {

@@ -22,7 +22,7 @@ final class Cfg {
         }
         secs = sp.getInt("secs", 60);
         guard = sp.getBoolean("guard", false);
-        lock = sp.getBoolean("lock", true);
+        lock = false;   // 已取消“只能从面板打开”
     }
 
     static void save(Context c) {

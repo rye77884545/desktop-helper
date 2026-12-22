@@ -103,17 +103,6 @@ public class SettingsActivity extends Activity {
             }
         });
         box.addView(g);
-        final android.widget.CheckBox lk = new android.widget.CheckBox(this);
-        lk.setText("面板里的应用只能从收纳面板打开（直接点图标打不开）");
-        lk.setChecked(Cfg.lock);
-        lk.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                Cfg.lock = on;
-                Cfg.save(SettingsActivity.this);
-                GuardService.refresh();
-            }
-        });
-        box.addView(lk);
 
         text(box, "\n要放进面板的应用（长按“桌面助手”打开）", 13);
         apps = text(box, "", 15);

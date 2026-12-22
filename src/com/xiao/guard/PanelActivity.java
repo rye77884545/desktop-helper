@@ -57,6 +57,35 @@ public class PanelActivity extends Activity {
         }, 350);
     }
 
+    /** 把后台的面板拉回前台。返回用了哪种办法（给诊断看）。 */
+    static String bringBack(Context c) {
+        PanelActivity p = inst;
+        if (p == null) return "面板已不在";
+        StringBuilder sb = new StringBuilder();
+        try {   // 办法一：系统的“移到前台”（需要 REORDER_TASKS 权限）
+            android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            am.moveTaskToFront(p.getTaskId(), 0);
+            sb.append("办法一已调用 ");
+        } catch (Throwable t) { sb.append("办法一出错 "); }
+        try {   // 办法二：自己的任务移到前台
+            for (android.app.ActivityManager.AppTask t : ((android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).getAppTasks()) {
+                if (t.getTaskInfo().id == p.getTaskId()) { t.moveToFront(); sb.append("办法二已调用 "); }
+            }
+        } catch (Throwable t) { sb.append("办法二出错 "); }
+        final PanelActivity fp = p;
+        p.hd.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!resumed && inst == fp) {   // 都没拉回来：收起面板，免得别人点开直接看到
+                    fp.finish();
+                    GuardService.noteStatic("面板没被拉回，已收起");
+                } else if (resumed) {
+                    GuardService.noteStatic("面板已回到前台");
+                }
+            }
+        }, 900);
+        return sb.toString().trim();
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
