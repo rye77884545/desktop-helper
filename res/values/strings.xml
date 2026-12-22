@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">桌面助手</string>
+    <string name="desc">优化桌面文件夹的翻页体验。只在系统桌面上工作，不联网。</string>
+</resources>

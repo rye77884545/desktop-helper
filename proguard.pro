@@ -1,0 +1,8 @@
+-injars /home/claude/buildg/classes
+-outjars /home/claude/buildg/pg.jar
+-libraryjars /usr/lib/android-sdk/platforms/android-23/android.jar
+-dontwarn
+-dontnote
+-dontpreverify
+-keep public class * extends android.app.Activity
+-keep public class * extends android.app.Service
