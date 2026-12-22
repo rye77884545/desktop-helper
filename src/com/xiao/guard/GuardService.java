@@ -91,34 +91,10 @@ public class GuardService extends AccessibilityService {
                 if (Cfg.guard) types |= AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED | AccessibilityEvent.TYPE_VIEW_SCROLLED;
                 info.eventTypes = types;
                 // 锁定开着时要看所有应用；否则只看桌面
-                info.packageNames = null;   // 要看到从面板打开的应用何时离开
+                info.packageNames = new String[]{homePkg};
                 setServiceInfo(info);
             }
         } catch (Throwable ignored) { }
-    }
-
-    private boolean inPanelApp;   // 当前前台是不是从收纳面板打开的应用
-
-    /** 跟踪前台：从面板打开的应用一旦回到华为桌面，就把面板重新拉到前面。 */
-    private void track(String pkg) {
-        if (pkg.equals(allowPkg) && SystemClock.uptimeMillis() < allowUntil) { inPanelApp = true; sessionPkg = pkg; return; }
-        if (pkg.equals(sessionPkg)) { inPanelApp = true; return; }
-        if (pkg.equals(getPackageName())) { inPanelApp = false; return; }   // 回到了面板本身（比如按返回）
-        // 输入法、通知栏、系统弹窗、自己的界面，不算“离开”
-        if (pkg.equals(getPackageName()) || pkg.equals("com.android.systemui") || pkg.equals("android")
-                || pkg.contains("inputmethod") || pkg.contains("permissioncontroller") || pkg.contains(".ime")
-                || pkg.startsWith("com.baidu.input")) return;
-        if (pkg.equals(homePkg)) {
-            if (inPanelApp && PanelActivity.inst != null) {
-                h.postDelayed(new Runnable() {
-                    @Override public void run() { note("回到桌面，拉回面板：" + PanelActivity.bringBack(GuardService.this)); }
-                }, 150);
-            } else {
-                PanelActivity.closeIfHidden();
-            }
-        }
-        inPanelApp = false;
-        sessionPkg = null;
     }
 
     @Override
@@ -131,7 +107,6 @@ public class GuardService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e == null || e.getPackageName() == null) return;
-        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) track(e.getPackageName().toString());
         if (!homePkg.contentEquals(e.getPackageName())) return;
         if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) {
             StringBuilder sb = new StringBuilder();
